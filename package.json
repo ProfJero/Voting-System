@@ -10,7 +10,7 @@
     "test:db": "node --test tests/db.test.mjs",
     "test:worker": "npm run build && node --test tests/worker.test.mjs",
     "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e.test.mjs",
-    "test": "npm run build && node --test --test-concurrency=1 tests/",
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "dev": "npm run build && node tests/support/dev-server.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
