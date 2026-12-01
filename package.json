@@ -1,0 +1,20 @@
+{
+  "name": "erepaw-voting-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EREPAW Welfare Elections: Supabase-backed voting app served by a Cloudflare Worker.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "db:local": "scripts/local-db.sh",
+    "test:db": "node --test tests/db.test.mjs",
+    "test:worker": "npm run build && node --test tests/worker.test.mjs",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=1 tests/",
+    "dev": "npm run build && node tests/support/dev-server.mjs",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "pg": "^8.13.1"
+  }
+}

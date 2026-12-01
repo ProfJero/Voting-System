@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "erepaw-voting",
+  "main": "worker/src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    "SUPABASE_URL": "https://yuqsgczvvbttsjyplcts.supabase.co"
+  },
+  // SUPABASE_KEY (the project's publishable key) is stored as a secret:
+  //   npx wrangler secret put SUPABASE_KEY
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "4101", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_API", "namespace_id": "4102", "simple": { "limit": 1200, "period": 60 } }
+  ]
+}
