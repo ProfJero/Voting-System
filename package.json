@@ -12,7 +12,8 @@
     "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e.test.mjs",
     "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "dev": "npm run build && node tests/support/dev-server.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "smoke": "NODE_USE_ENV_PROXY=1 node tests/live/smoke.mjs"
   },
   "devDependencies": {
     "pg": "^8.13.1"
