@@ -259,13 +259,21 @@ describe("voter journey (mobile)", () => {
     await page.close();
   });
 
-  test("a code is used up at sign-in until the admin resets it", async () => {
+  test("signing out releases the code; a closed tab keeps it used until the admin resets it", async () => {
     const page = await newPage({ viewport: { width: 768, height: 1024 } });
     await voterSignIn(page, "GH-004", "mycode4");
     await page.getByRole("heading", { name: "Your ballot" }).waitFor();
+    // Ballot numbers are shown on each candidate.
+    await page.getByRole("radio", { name: "Ballot number 1, Ama Mensah" }).getByText("No. 1").waitFor();
     await signOut(page);
+    await page.waitForTimeout(300);
     await voterSignIn(page, "GH-004", "MYCODE4");
-    await msg(page).filter({ hasText: "already been used to sign in" }).waitFor();
+    await page.getByRole("heading", { name: "Your ballot" }).waitFor();
+    await page.close(); // tab closed without signing out: the code stays used
+
+    const page2 = await newPage({ viewport: { width: 768, height: 1024 } });
+    await voterSignIn(page2, "GH-004", "MYCODE4");
+    await msg(page2).filter({ hasText: "already been used to sign in" }).waitFor();
 
     const admin = await newPage({ viewport: { width: 1280, height: 900 } });
     await adminSignIn(admin);
@@ -273,14 +281,15 @@ describe("voter journey (mobile)", () => {
     await admin.getByText("Signed in, not voted").waitFor();
     await admin.getByText("Recent access activity").waitFor();
     await admin.locator("table.dt", { hasText: "Detail" }).getByText("Code already used to sign in").first().waitFor();
+    await admin.locator("table.dt", { hasText: "Detail" }).getByText("Signed out without voting, code released").first().waitFor();
     await admin.getByRole("button", { name: "Reset sign-in" }).click();
     await confirm(admin, "Reset sign-in");
     await msg(admin).filter({ hasText: "Sign-in reset." }).waitFor();
     await admin.close();
 
-    await voterSignIn(page, "GH-004", "MYCODE4");
-    await page.getByRole("heading", { name: "Your ballot" }).waitFor();
-    await page.close();
+    await voterSignIn(page2, "GH-004", "MYCODE4");
+    await page2.getByRole("heading", { name: "Your ballot" }).waitFor();
+    await page2.close();
   });
 
   test("a second voter can abstain on a position", async () => {

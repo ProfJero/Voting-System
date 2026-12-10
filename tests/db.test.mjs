@@ -161,6 +161,25 @@ describe("security: voters", () => {
     assert.ok(st.log.some((l) => l.ev === "rst"));
   });
 
+  test("signing out without voting releases the code; forged or used sessions cannot", async () => {
+    const tok = await login(); const { p1, c, codes } = await setup(tok); await open(tok);
+    const l = await voterLogin("GH-001", codes["GH-001"]);
+    assert.deepEqual(await call(pool, "vs_voter_signout", { p_staff_id: "GH-001", p_token: "b".repeat(64) }), { ok: false });
+    assert.deepEqual(await call(pool, "vs_voter_signout", { p_staff_id: "GH-002", p_token: l.token }), { ok: false });
+    assert.match((await voterLogin("GH-001", codes["GH-001"])).error, /already been used to sign in/);
+    assert.deepEqual(await call(pool, "vs_voter_signout", { p_staff_id: "gh 001", p_token: l.token }), { ok: true });
+    // The released session is dead; signing in again works and gives a new one.
+    assert.match((await call(pool, "vs_cast_vote", { p_staff_id: "GH-001", p_token: l.token, p_picks: { [p1]: c.a } })).error, /not valid/);
+    const l2 = await voterLogin("GH-001", codes["GH-001"]);
+    assert.equal(l2.ok, true);
+    assert.equal((await call(pool, "vs_cast_vote", { p_staff_id: "GH-001", p_token: l2.token, p_picks: { [p1]: c.a } })).ok, true);
+    // After voting, signing out changes nothing.
+    assert.deepEqual(await call(pool, "vs_voter_signout", { p_staff_id: "GH-001", p_token: l2.token }), { ok: false });
+    assert.match((await voterLogin("GH-001", codes["GH-001"])).error, /already been used/);
+    const st = await call(pool, "vs_admin_state", { p_token: tok });
+    assert.ok(st.log.some((x) => x.ev === "out" && x.staff_id === "GH-001"));
+  });
+
   test("ballot sessions are stored hashed, expire, and forged tokens are refused", async () => {
     const tok = await login(); const { p1, c, codes } = await setup(tok); await open(tok);
     const l = await voterLogin("GH-001", codes["GH-001"]);

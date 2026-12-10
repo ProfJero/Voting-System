@@ -9,6 +9,7 @@ export const RPC = {
   vs_candidate_photos: "read",
   vs_voter_login: "auth",
   vs_cast_vote: "auth",
+  vs_voter_signout: "auth",
   vs_verify_receipt: "auth",
   vs_admin_login: "auth",
   vs_admin_logout: "write",

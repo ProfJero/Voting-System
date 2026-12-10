@@ -134,7 +134,7 @@ function ballot(){
   if(!P.length)h+='<div class="card" style="margin-top:16px">No positions have been set up yet.</div>';
   P.forEach(function(p,ix){
     var cs=p.candidates||[],on0=!!ui.sel[p.id];
-    h+='<section class="pos"><div class="posh"><span class="pn2">'+(ix+1)+'</span><div><h3 id="h-'+esc(p.id)+'">'+esc(p.name)+'</h3><small>Choose one candidate</small></div><span class="tag'+(on0?" y":"")+'">'+(on0?"Selected":"Pending")+'</span></div><div class="grid" role="radiogroup" aria-labelledby="h-'+esc(p.id)+'">'+cs.map(function(x){var on=ui.sel[p.id]===x.id;return'<button type="button" role="radio" aria-checked="'+on+'" class="cand'+(on?" sel"+(ui.fresh===p.id+x.id?" fresh":""):"")+'" data-act="pick" data-pos="'+esc(p.id)+'" data-arg="'+esc(x.id)+'"><span class="ck">'+ic("check",15)+"</span>"+avatar(x)+"<b>"+esc(x.name)+"</b></button>"}).join("")+(cs.length?"":'<p class="mut">No candidates for this position.</p>')+"</div></section>";
+    h+='<section class="pos"><div class="posh"><span class="pn2">'+(ix+1)+'</span><div><h3 id="h-'+esc(p.id)+'">'+esc(p.name)+'</h3><small>Choose one candidate</small></div><span class="tag'+(on0?" y":"")+'">'+(on0?"Selected":"Pending")+'</span></div><div class="grid" role="radiogroup" aria-labelledby="h-'+esc(p.id)+'">'+cs.map(function(x,j){var on=ui.sel[p.id]===x.id;return'<button type="button" role="radio" aria-checked="'+on+'" aria-label="Ballot number '+(j+1)+', '+esc(x.name)+'" class="cand'+(on?" sel"+(ui.fresh===p.id+x.id?" fresh":""):"")+'" data-act="pick" data-pos="'+esc(p.id)+'" data-arg="'+esc(x.id)+'"><span class="ck">'+ic("check",15)+"</span><span class=\"bno\" aria-hidden=\"true\">No. "+(j+1)+"</span>"+avatar(x)+"<b>"+esc(x.name)+"</b></button>"}).join("")+(cs.length?"":'<p class="mut">No candidates for this position.</p>')+"</div></section>";
   });
   return h+'<div class="bar2 noprint"><div><span class="mut" style="white-space:nowrap">'+n+" of "+P.length+' answered</span><div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="'+P.length+'" aria-valuenow="'+n+'"><i style="width:'+(P.length?n/P.length*100:0)+'%"></i></div><button type="button" class="btn" data-act="submitVote">'+ic("check")+"Submit vote</button></div></div>";
 }
@@ -227,7 +227,7 @@ function impCard(){
     '<div class="row" style="margin-top:14px"><button type="button" class="btn"'+(ok?"":" disabled")+' data-act="commitImp">'+ic("check",16)+"Import "+ok+" voter"+(ok===1?"":"s")+'</button><button type="button" class="btn g" data-act="cancelImp">Cancel</button></div></div>'}
   return h+"</div>"}
 function logCard(){
-  var L=(S&&S.log||[]).slice(0,8),lab={ok:["y","Signed in"],no:["","Denied"],lock:["lk","Locked 15 min"],imp:["y","Import"],add:["y","Added"],rst:["","Reset"]};
+  var L=(S&&S.log||[]).slice(0,8),lab={ok:["y","Signed in"],out:["","Signed out"],no:["","Denied"],lock:["lk","Locked 15 min"],imp:["y","Import"],add:["y","Added"],rst:["","Reset"]};
   return'<div class="card noprint"><h3>Recent access activity</h3>'+(L.length?'<div class="wrap"><table class="dt"><thead><tr><th>Time</th><th>Staff ID</th><th>Event</th><th>Detail</th></tr></thead><tbody>'+L.map(function(l){var e=lab[l.ev]||["",l.ev];return"<tr><td>"+esc(whenTxt(l.at))+"</td><td>"+esc(l.staff_id||"—")+'</td><td><span class="tag '+e[0]+'">'+e[1]+"</span></td><td>"+esc(l.detail||"")+"</td></tr>"}).join("")+"</tbody></table></div>":'<p class="mut" style="margin-top:8px">Sign-ins and refused attempts will appear here.</p>')+"</div>"}
 /* ---------- VOTE LOG (admin only) ---------- */
 function logRows(){var P=positions(),names={};allCands().forEach(function(c){names[c.id]=c.name});
@@ -238,7 +238,7 @@ function tLog(){var P=positions(),A2=logRows(),q=(ui.q.vlog||"").toLowerCase(),L
   L.map(function(r,i){return"<tr"+rcls("vlog",i)+"><td>"+esc(whenTxt(r.ts))+"</td><td>"+esc(r.sid)+"</td><td><b>"+esc(r.name)+"</b></td>"+r.picks.map(function(x){return"<td>"+(x==="No selection"?'<span class="mut">'+x+"</span>":esc(x))+"</td>"}).join("")+'<td><span class="code">'+esc(fmtRc(r.rc))+"</span></td></tr>"}).join("")+"</tbody></table></div>"+pager("vlog",L.length)
   :'<p class="mut" style="margin-top:8px">No votes yet. Ballots appear here as soon as they are submitted.</p>')+"</div>"}
 /* ---------- THEME ---------- */
-var TH={mode:"light",accent:"forest"};try{var _t=JSON.parse(localStorage.getItem("vs_theme2")||"{}");if(/^(light|dark|auto)$/.test(_t.mode))TH.mode=_t.mode;if(/^(forest|ocean|royal|ruby)$/.test(_t.accent))TH.accent=_t.accent}catch(e){}
+var TH={mode:"light",accent:"ruby"};try{var _t=JSON.parse(localStorage.getItem("vs_theme2")||"{}");if(/^(light|dark|auto)$/.test(_t.mode))TH.mode=_t.mode;if(/^(forest|ocean|royal|ruby)$/.test(_t.accent))TH.accent=_t.accent}catch(e){}
 var mq=window.matchMedia?matchMedia("(prefers-color-scheme: dark)"):null;
 function applyTheme(){var r=document.documentElement;r.dataset.theme=(TH.mode==="dark"||(TH.mode==="auto"&&mq&&mq.matches))?"dark":"light";r.dataset.accent=TH.accent}
 function setTheme(k,v){TH[k]=v;try{localStorage.setItem("vs_theme2",JSON.stringify(TH))}catch(e){}applyTheme();document.querySelectorAll(".thm [data-k]").forEach(function(b){b.classList.toggle("on",TH[b.dataset.k]===b.dataset.v);b.setAttribute("aria-pressed",TH[b.dataset.k]===b.dataset.v)})}
@@ -379,7 +379,8 @@ Object.assign(A,{
   resetSignin:function(el){var id=el.dataset.arg;ask("Let "+id+" sign in again with the same code?",function(){return adminDo("vs_admin_reset_signin",{p_staff_id:id},"Sign-in reset. They can use their code again.")},"Reset sign-in")}
 });
 var baseLogout=A.logout,baseTab=A.tab;
-A.logout=function(el){menu(0);ui.receipt=null;ui.rcm=null;baseLogout(el)};
+// A voter who signs out without voting gets their code back (server checks the ballot session).
+A.logout=function(el){menu(0);var v=ui.voter;if(v&&v.token)rpc("vs_voter_signout",{p_staff_id:v.staff_id,p_token:v.token}).catch(function(){});ui.receipt=null;ui.rcm=null;baseLogout(el)};
 A.tab=function(el){menu(0);baseTab(el)};
 
 function dispatch(name,el,ev){
