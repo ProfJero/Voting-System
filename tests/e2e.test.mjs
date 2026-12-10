@@ -361,6 +361,7 @@ describe("responsive layout", () => {
     ["tablet-768", { width: 768, height: 1024, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
     ["tablet-landscape-1024", { width: 1024, height: 768, deviceScaleFactor: 1 }],
     ["laptop-1366", { width: 1366, height: 768, deviceScaleFactor: 1 }],
+    ["desktop-1440x900", { width: 1440, height: 900, deviceScaleFactor: 1 }],
     ["desktop-1920", { width: 1920, height: 1080, deviceScaleFactor: 1 }],
   ];
 
@@ -370,7 +371,7 @@ describe("responsive layout", () => {
     const r = (fn, a) => fetch(app.url + "/api/rpc/" + fn, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_token: tok, ...a }) });
     await r("vs_admin_set_voting", { p_open: true });
     await r("vs_admin_set_timer", { p_ends_at: new Date(Date.now() + 3 * 86400e3).toISOString() });
-    await r("vs_admin_import_voters", { p_rows: Array.from({ length: 7 }, (_, i) => ({ staff_id: `RS-${i}`, name: "Responsive Tester " + i })), p_update: true, p_source: "test" });
+    await r("vs_admin_import_voters", { p_rows: Array.from({ length: 12 }, (_, i) => ({ staff_id: `RS-${i}`, name: "Responsive Tester " + i })), p_update: true, p_source: "test" });
     await r("vs_admin_generate_missing_codes", {});
     const st = await (await r("vs_admin_state", {})).json();
     for (const v of st.voters) codes[v.staff_id] = v.code;
@@ -383,6 +384,13 @@ describe("responsive layout", () => {
 
       // Sign-in screen: form must be fully reachable (nothing clipped).
       await assertFits(page, `${name} login`);
+      // Nothing in the sign-in panel may be cut off by its rounded container.
+      await settle(page);
+      const clipped = await page.evaluate(() => {
+        const side = document.querySelector(".lg .side"), sb = side.getBoundingClientRect();
+        return [...side.children].filter((el) => getComputedStyle(el).display !== "none").map((el) => [el.className, Math.round(el.getBoundingClientRect().bottom - sb.bottom)]).filter((x) => x[1] > 1);
+      });
+      assert.deepEqual(clipped, [], `${name}: sign-in panel content is clipped`);
       const btn = page.getByRole("button", { name: "Continue to ballot" });
       await btn.scrollIntoViewIfNeeded();
       assert.ok(await btn.isVisible(), "sign-in button reachable");

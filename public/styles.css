@@ -553,3 +553,7 @@ body.busy .btn{cursor:progress}
   .sd .sdf .ucard{display:none!important}
   .sd{gap:6px 8px!important}
 }
+/* v2 sign-in card: let it grow on tall desktop screens so nothing is clipped,
+   and only show the feature list when it fits. */
+@media(min-width:901px){.lg{height:min(880px,calc(100dvh - 32px))}}
+@media(min-width:901px) and (max-height:911px){.lg .ft{display:none}}

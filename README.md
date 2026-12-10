@@ -24,11 +24,14 @@ Browser ──► Cloudflare Worker (erepaw-voting) ──► Supabase Postgres 
 ## Security model
 
 - **Admin PIN** is stored only as a bcrypt hash. Sign-in returns a random 256-bit session token (stored hashed, expires after 8 hours). Five wrong PINs pause admin sign-in for 5 minutes. Changing the PIN requires the current PIN and signs out other sessions.
-- **Voter codes** are 6 characters from a 31-letter alphabet with no look-alike characters (about 887 million combinations). Five wrong codes lock that staff ID for 15 minutes; issuing a new code unlocks it. Unknown IDs and wrong codes get the same message, so IDs cannot be probed.
+- **Voter codes** are generated as 6 characters with no look-alike letters (about 887 million combinations), or imported/typed by the admin (4 to 20 letters or numbers). Five wrong codes lock that staff ID for 15 minutes; a new code unlocks it. Unknown IDs and wrong codes get the same message, so IDs cannot be probed. Staff IDs match ignoring case, spaces and slashes ("GH 001" = "gh/001" = "GH-001").
+- **Codes are used up at sign-in.** Signing in opens a 3-hour ballot session (token stored hashed). Signing in again with the same code is refused until the admin presses **Reset sign-in**, so a code that leaks after use is worthless.
 - **One vote per voter** is enforced inside one database transaction with a row lock. Concurrent double submissions are tested.
-- **Secret ballot:** ballots are stored with no link to the voter. The voter record only says *that* they voted.
+- **Vote log (important):** ballots are linked to the voter so administrators can see each person's choices on the **Vote log** page, as the v2 design requires. This means the ballot is **not secret from administrators**. Voters and the public never see it. If you need a secret ballot, remove the vote log (`staff_id` on `voting.ballots`).
+- **Receipts:** every voter gets a random 10-character receipt. Anyone can check a receipt on the results page; it only confirms that a ballot exists and when it was cast.
+- **Access log:** sign-ins, refusals (with the reason), lockouts, imports, manual additions and sign-in resets are recorded and shown to admins (latest 5000 kept).
 - **Integrity:** ballots are validated against the current positions/candidates; positions and candidates are locked while voting is open and once votes exist; the closing timer is enforced by the server clock.
-- **Web:** strict Content-Security-Policy (`script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; cross-site POSTs refused; per-IP rate limits; internal database errors are never shown to users; CSV exports neutralise spreadsheet formulas.
+- **Web:** strict Content-Security-Policy (`script-src 'self'` plus only the pinned SheetJS file used for Excel import, `connect-src 'self'`, `frame-ancestors 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; cross-site POSTs refused; per-IP rate limits; internal database errors are never shown to users; CSV exports neutralise spreadsheet formulas.
 
 ## First-time setup and PIN recovery
 
@@ -43,11 +46,12 @@ This also signs out all admin sessions and clears any lockout.
 ## Running an election
 
 1. Admin → **Positions**: add positions. **Candidates**: add candidates (photo optional).
-2. **Voters**: paste `Staff ID, Full name` lines, then **Generate missing codes**, then **Print slips** or **Copy list**.
+2. **Voters**: add people one at a time, or import a CSV/TXT/Excel list with Staff ID, Full name and (optionally) Code. Preview, then import. **Generate missing codes**, then **Print slips**, **Copy list** or **Export register**.
 3. **Overview**: **Open voting** and optionally set a closing timer.
 4. Voters sign in with staff ID + code on any phone or computer and submit their ballot.
-5. **Close voting**, then **Results** → publish, download CSV or print / save as PDF.
-6. **Settings → Reset all votes and codes** clears everything for a new round (voting must be closed).
+5. If a voter's phone dies after signing in, use **Reset sign-in** on the Voters page. **Recent access activity** shows every sign-in and refusal.
+6. **Close voting**, then **Results** → publish, download CSV or print / save as PDF. **Vote log** lists each ballot (admins only).
+7. **Settings → Reset all votes and codes** clears everything for a new round (voting must be closed).
 
 ## Development
 
@@ -61,9 +65,9 @@ npm test
 
 `npm test` starts a throwaway local Postgres (with Supabase-like roles), applies the migration, and runs:
 
-- `tests/db.test.mjs`: permissions, lockouts, hashing, secret ballot, full election flow, concurrency, timer
+- `tests/db.test.mjs`: permissions, lockouts, hashing, sign-in sessions, import, receipts, access log, full election flow, concurrency, timer
 - `tests/worker.test.mjs`: allowlist, request validation, error hiding, rate limits, headers, CSP
-- `tests/e2e.test.mjs`: real browser through the real Worker: admin and voter journeys, XSS, CSP violations, and layout checks at 320, 375, 412, 768, 1024, 1366 and 1920 px wide (screenshots in `test-results/screens/`)
+- `tests/e2e.test.mjs`: real browser through the real Worker: admin and voter journeys (import, reset sign-in, receipts, vote log, dark mode), XSS, CSP violations, and layout checks at 320, 375, 412, 768, 1024, 1366, 1440x900 and 1920 px (screenshots in `test-results/screens/`)
 
 ```bash
 npm run dev
