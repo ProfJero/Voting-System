@@ -40,7 +40,7 @@ describe("static assets", () => {
 
   test("CSP forbids inline script, framing and third-party connections", () => {
     const csp = SECURITY_HEADERS["Content-Security-Policy"];
-    assert.match(csp, /script-src 'self'(;|$)/);
+    assert.match(csp, /script-src 'self' https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/xlsx\/0\.18\.5\/xlsx\.full\.min\.js(;|$)/);
     assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/);
     assert.match(csp, /frame-ancestors 'none'/);
     assert.match(csp, /connect-src 'self'(;|$)/);
@@ -185,8 +185,14 @@ describe("RPC proxy", () => {
 
   test("every SQL API function is on the allowlist and vice versa", async () => {
     const { readFileSync } = await import("node:fs");
-    const sql = readFileSync(new URL("../supabase/migrations/20261201000000_voting_system.sql", import.meta.url), "utf8");
-    const fns = [...sql.matchAll(/create function public\.(vs_[a-z_]+)/g)].map((m) => m[1]).sort();
-    assert.deepEqual(Object.keys(RPC).sort(), fns);
+    const { readdirSync } = await import("node:fs");
+    const dir = new URL("../supabase/migrations/", import.meta.url);
+    const fns = new Set();
+    for (const f of readdirSync(dir).sort()) {
+      const t = readFileSync(new URL(f, dir), "utf8");
+      for (const m of t.matchAll(/drop function public\.(vs_[a-z_]+)/g)) fns.delete(m[1]);
+      for (const m of t.matchAll(/create (?:or replace )?function public\.(vs_[a-z_]+)/g)) fns.add(m[1]);
+    }
+    assert.deepEqual(Object.keys(RPC).sort(), [...fns].sort());
   });
 });

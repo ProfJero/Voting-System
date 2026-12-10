@@ -9,6 +9,7 @@ export const RPC = {
   vs_candidate_photos: "read",
   vs_voter_login: "auth",
   vs_cast_vote: "auth",
+  vs_verify_receipt: "auth",
   vs_admin_login: "auth",
   vs_admin_logout: "write",
   vs_admin_state: "read",
@@ -19,7 +20,9 @@ export const RPC = {
   vs_admin_delete_position: "write",
   vs_admin_add_candidate: "write",
   vs_admin_delete_candidate: "write",
-  vs_admin_add_voters: "write",
+  vs_admin_add_voter: "write",
+  vs_admin_import_voters: "write",
+  vs_admin_reset_signin: "write",
   vs_admin_delete_voter: "write",
   vs_admin_generate_code: "write",
   vs_admin_generate_missing_codes: "write",
@@ -32,7 +35,8 @@ export const MAX_BODY = 512 * 1024;
 export const SECURITY_HEADERS = {
   "Content-Security-Policy": [
     "default-src 'none'",
-    "script-src 'self'",
+    // The only third-party script: SheetJS, loaded on demand to read Excel files.
+    "script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
     "img-src 'self' data: blob:",

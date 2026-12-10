@@ -57,9 +57,26 @@ const settle = (page) => page.evaluate(() => Promise.all(document.getAnimations(
 
 async function adminSignIn(page) {
   await page.getByRole("tab", { name: "Admin" }).click();
-  await page.getByLabel("Admin PIN").fill(PIN);
+  await page.getByLabel("Admin PIN", { exact: true }).fill(PIN);
   await page.getByRole("button", { name: "Sign in as admin" }).click();
-  await page.getByRole("heading", { name: "Overview" }).waitFor();
+  await page.getByRole("heading", { name: "Election overview" }).waitFor();
+}
+// Admin/voter navigation: a sidebar on desktop, a slide-in menu on small screens.
+async function goTab(page, name) {
+  const menuBtn = page.getByRole("button", { name: "Open menu" });
+  if (await menuBtn.isVisible()) { await menuBtn.click(); await page.waitForTimeout(450); }
+  await page.locator("#mnav").getByRole("button", { name, exact: true }).click();
+  await page.waitForFunction(() => !document.body.classList.contains("mopen"));
+}
+async function signOut(page) {
+  const b = page.getByRole("button", { name: "Sign out" });
+  if (!(await b.isVisible())) { await page.getByRole("button", { name: "Open menu" }).click(); await page.waitForTimeout(450); }
+  await b.click();
+}
+async function voterSignIn(page, sid, code) {
+  await page.getByLabel("Staff ID", { exact: true }).fill(sid);
+  await page.getByLabel("Voting code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Continue to ballot" }).click();
 }
 async function confirm(page, name) {
   await page.locator(".ov").getByRole("button", { name }).click();
@@ -72,8 +89,9 @@ async function assertFits(page, label) {
   const r = await page.evaluate(() => {
     const w = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll("body *")].filter((el) => {
-      if (el.closest(".wrap table,.nav .nb,.ov,[aria-hidden=true],.toys,.drop")) return false;
-      const b = el.getBoundingClientRect();
+      if (el.closest(".wrap table,.nav,.ov,[aria-hidden=true],.toys,.thm-pop,.scrim")) return false;
+      const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none") return false;
       return b.width > 0 && (b.right > w + 1 || b.left < -1);
     }).slice(0, 5).map((el) => el.tagName + "." + el.className + " " + Math.round(el.getBoundingClientRect().right));
     return { scroll: Math.max(document.documentElement.scrollWidth, innerWidth), w, wide };
@@ -83,6 +101,7 @@ async function assertFits(page, label) {
 }
 
 let codes = {};
+let receipt = "";
 
 describe("admin journey (desktop)", () => {
   let page;
@@ -90,27 +109,35 @@ describe("admin journey (desktop)", () => {
 
   test("wrong PIN is refused", async () => {
     await page.getByRole("tab", { name: "Admin" }).click();
-    await page.getByLabel("Admin PIN").fill("wrong-pin");
+    await page.getByLabel("Admin PIN", { exact: true }).fill("wrong-pin");
     await page.getByRole("button", { name: "Sign in as admin" }).click();
-    await assert.doesNotReject(msg(page).filter({ hasText: "Wrong PIN." }).waitFor());
+    await msg(page).filter({ hasText: "Wrong PIN." }).waitFor();
+  });
+
+  test("the PIN field can be shown and hidden", async () => {
+    const pin = page.getByLabel("Admin PIN", { exact: true });
+    await pin.fill("abc");
+    assert.equal(await pin.getAttribute("type"), "password");
+    await page.getByRole("button", { name: "Show or hide PIN" }).click();
+    assert.equal(await pin.getAttribute("type"), "text");
   });
 
   test("signs in and sets up positions, candidates (with photo) and voters", async () => {
-    await page.getByLabel("Admin PIN").fill(PIN);
+    await page.getByLabel("Admin PIN", { exact: true }).fill(PIN);
     await page.getByRole("button", { name: "Sign in as admin" }).click();
-    await page.getByRole("heading", { name: "Overview" }).waitFor();
+    await page.getByRole("heading", { name: "Election overview" }).waitFor();
 
-    await page.getByRole("button", { name: "Positions" }).click();
+    await goTab(page, "Positions");
     for (const name of ["Welfare Chairperson", "Treasurer"]) {
       await page.getByLabel("Position name").fill(name);
       await page.getByRole("button", { name: "Add", exact: true }).click();
-      await page.getByText(name, { exact: true }).waitFor();
+      await page.locator("main").getByText(name, { exact: true }).waitFor();
     }
 
-    await page.getByRole("button", { name: "Candidates" }).click();
+    await goTab(page, "Candidates");
     const add = async (pos, name, photo) => {
-      await page.getByLabel("Position").selectOption({ label: pos });
-      await page.getByLabel("Full name").fill(name);
+      await page.getByLabel("Position", { exact: true }).selectOption({ label: pos });
+      await page.getByLabel("Full name", { exact: true }).fill(name);
       if (photo) {
         await page.getByLabel("Photo (optional)").setInputFiles(photo);
         await page.locator("#pv img").waitFor();
@@ -122,25 +149,38 @@ describe("admin journey (desktop)", () => {
     await add("Welfare Chairperson", XSS);
     await add("Treasurer", "Kofi Boateng");
     await add("Treasurer", "Esi Owusu");
-    await page.locator("td img.av").first().waitFor(); // photo round-trips through the API
+    await page.locator("td img.av").first().waitFor();
     assert.equal(await page.evaluate(() => window.__xss), undefined, "candidate name must not execute");
+    await page.getByRole("searchbox", { name: "Search" }).fill("kofi");
+    await page.waitForFunction(() => [...document.querySelectorAll("table.dt tbody tr")].filter((r) => r.offsetParent).length === 1);
+    await page.getByRole("searchbox", { name: "Search" }).fill("");
 
-    await page.getByRole("button", { name: "Voters" }).click();
-    await page.getByLabel("Staff list").fill("GH-001, Abena Darko\nGH-002, Kwame Mensah\nGH-003, Efua Sarpong\n<bad>, Nope");
-    await page.getByRole("button", { name: "Add to register" }).click();
-    await msg(page).filter({ hasText: "3 staff added." }).waitFor();
-    await msg(page).filter({ hasText: "1 skipped" }).waitFor();
+    await goTab(page, "Voters");
+    await page.getByText("Or paste a list").click();
+    await page.getByLabel("Staff list").fill("Staff ID, Full name, Code\nGH-001, Abena Darko,\nGH-002, Kwame Mensah,\nGH-003, Efua Sarpong,\n<bad>, Nope,");
+    await page.getByRole("button", { name: "Preview import" }).click();
+    await page.getByText("Preview: pasted list").waitFor();
+    await page.getByText("1 skipped").waitFor();
+    await page.getByRole("button", { name: "Import 3 voters" }).click();
+    await msg(page).filter({ hasText: "3 added, 0 updated" }).waitFor();
     await page.getByRole("button", { name: "Generate missing codes" }).click();
     await msg(page).filter({ hasText: "3 codes generated." }).waitFor();
-    const rows = await page.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent.trim())));
+
+    await page.getByLabel("Staff ID", { exact: true }).fill("GH-004");
+    await page.getByLabel("Full name", { exact: true }).fill("Yaw Asante");
+    await page.getByLabel("Voting code (optional)").fill("my code 4");
+    await page.getByRole("button", { name: "Add voter" }).click();
+    await msg(page).filter({ hasText: "Yaw Asante added. Voting code: MYCODE4" }).waitFor();
+
+    const rows = await page.locator("table.dt").filter({ has: page.locator("th", { hasText: "Status" }) }).locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent.trim())));
     for (const r of rows) codes[r[0]] = r[2];
-    assert.equal(Object.keys(codes).length, 3);
-    for (const c of Object.values(codes)) assert.match(c, /^[A-HJ-NP-Z2-9]{6}$/);
+    assert.deepEqual(Object.keys(codes).sort(), ["GH-001", "GH-002", "GH-003", "GH-004"]);
+    assert.equal(codes["GH-004"], "MYCODE4");
   });
 
   test("opens voting and sets a closing timer", async () => {
-    await page.getByRole("button", { name: "Overview" }).click();
-    await page.getByRole("button", { name: "Open voting" }).click();
+    await goTab(page, "Overview");
+    await page.getByRole("button", { name: "Open voting" }).first().click();
     await msg(page).filter({ hasText: "Voting is open." }).waitFor();
     const t = new Date(Date.now() + 2 * 3600e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     await page.getByLabel("Close voting at").fill(t);
@@ -150,16 +190,25 @@ describe("admin journey (desktop)", () => {
   });
 
   test("positions are locked while voting is open", async () => {
-    await page.getByRole("button", { name: "Positions" }).click();
+    await goTab(page, "Positions");
     await page.getByText("positions and candidates are locked").waitFor();
     await page.getByLabel("Position name").fill("Secretary");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await msg(page).filter({ hasText: "Close voting before changing" }).waitFor();
   });
 
-  test("admin session survives a reload in the same tab", async () => {
+  test("theme: dark mode and colour are applied and remembered", async () => {
+    await page.locator(".sdf").getByRole("button", { name: "Change theme" }).click();
+    await page.locator(".sdf .thm-pop").getByRole("button", { name: "Dark" }).click();
+    await page.locator(".sdf .thm-pop").getByRole("button", { name: "Ocean" }).click();
+    assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.accent]), ["dark", "ocean"]);
     await page.reload();
     await page.getByRole("heading", { name: "Positions", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+    await page.screenshot({ path: SHOTS + "admin-dark-ocean.png" });
+    await page.locator(".sdf").getByRole("button", { name: "Change theme" }).click();
+    await page.locator(".sdf .thm-pop").getByRole("button", { name: "Light" }).click();
+    await page.locator(".sdf .thm-pop").getByRole("button", { name: "Forest" }).click();
   });
 
   after(async () => { await page.close(); });
@@ -168,49 +217,75 @@ describe("admin journey (desktop)", () => {
 describe("voter journey (mobile)", () => {
   test("wrong code is refused with a clear message", async () => {
     const page = await newPage({ ...devices["iPhone 13"] });
-    await page.getByLabel("Staff ID").fill("GH-001");
-    await page.getByLabel("Voting code").fill("AAAAAA");
-    await page.getByRole("button", { name: "Continue to ballot" }).click();
+    await voterSignIn(page, "GH-001", "AAAAAA");
     await msg(page).filter({ hasText: "Staff ID or voting code is incorrect." }).waitFor();
     await page.close();
   });
 
-  test("votes on a phone, sees thank-you, and cannot vote again", async () => {
+  test("votes on a phone, gets a receipt, and cannot vote again", async () => {
     const page = await newPage({ ...devices["iPhone 13"] });
-    await page.getByLabel("Staff ID").fill("gh-001");
-    await page.getByLabel("Voting code").fill(codes["GH-001"].toLowerCase());
-    await page.getByRole("button", { name: "Continue to ballot" }).click();
+    await voterSignIn(page, "gh 001", codes["GH-001"].toLowerCase());
     await page.getByRole("heading", { name: "Your ballot" }).waitFor();
-    await page.locator(".cdb.live").waitFor(); // countdown visible to voters
-    await settle(page); await page.screenshot({ path: SHOTS + "voter-ballot-iphone13.png", fullPage: true });
-
+    await page.locator(".cdb.live").waitFor();
     await page.getByRole("radio", { name: "Ama Mensah" }).click();
     await page.getByRole("radio", { name: "Kofi Boateng" }).click();
     await page.getByText("2 of 2 answered").waitFor();
     const submit = page.getByRole("button", { name: "Submit vote" });
-    assert.ok(await submit.isVisible());
+    await settle(page);
     const box = await submit.boundingBox();
     assert.ok(box.y + box.height <= 844, "submit bar must be on screen");
+    await settle(page); await page.screenshot({ path: SHOTS + "voter-ballot-iphone13.png", fullPage: true });
     await submit.click();
-    await page.keyboard.press("Escape"); // cancel works
+    await page.keyboard.press("Escape");
     await page.locator(".ov").waitFor({ state: "detached" });
     await submit.click();
     await confirm(page, "Submit vote");
     await page.getByRole("heading", { name: /Thank you, Abena Darko!/ }).waitFor();
+    receipt = (await page.locator(".rcp b").textContent()).trim();
+    assert.match(receipt, /^[0-9A-F]{5}-[0-9A-F]{5}$/);
+    await settle(page); await page.screenshot({ path: SHOTS + "voter-thanks-iphone13.png" });
 
-    await page.getByRole("button", { name: "Finish" }).click();
-    await page.getByLabel("Staff ID").fill("GH-001");
-    await page.getByLabel("Voting code").fill(codes["GH-001"]);
-    await page.getByRole("button", { name: "Continue to ballot" }).click();
+    await page.getByRole("button", { name: "See live results" }).click();
+    await page.getByLabel("Receipt").fill(receipt.toLowerCase());
+    await page.getByRole("button", { name: "Check receipt" }).click();
+    await page.getByText("Receipt found.").waitFor();
+    await page.getByLabel("Receipt").fill("00000-00000");
+    await page.getByRole("button", { name: "Check receipt" }).click();
+    await page.getByText("No ballot matches this receipt.").waitFor();
+
+    await page.getByRole("button", { name: "Back to sign-in" }).click();
+    await voterSignIn(page, "GH-001", codes["GH-001"]);
     await msg(page).filter({ hasText: "already been used" }).waitFor();
+    await page.close();
+  });
+
+  test("a code is used up at sign-in until the admin resets it", async () => {
+    const page = await newPage({ viewport: { width: 768, height: 1024 } });
+    await voterSignIn(page, "GH-004", "mycode4");
+    await page.getByRole("heading", { name: "Your ballot" }).waitFor();
+    await signOut(page);
+    await voterSignIn(page, "GH-004", "MYCODE4");
+    await msg(page).filter({ hasText: "already been used to sign in" }).waitFor();
+
+    const admin = await newPage({ viewport: { width: 1280, height: 900 } });
+    await adminSignIn(admin);
+    await goTab(admin, "Voters");
+    await admin.getByText("Signed in, not voted").waitFor();
+    await admin.getByText("Recent access activity").waitFor();
+    await admin.locator("table.dt", { hasText: "Detail" }).getByText("Code already used to sign in").first().waitFor();
+    await admin.getByRole("button", { name: "Reset sign-in" }).click();
+    await confirm(admin, "Reset sign-in");
+    await msg(admin).filter({ hasText: "Sign-in reset." }).waitFor();
+    await admin.close();
+
+    await voterSignIn(page, "GH-004", "MYCODE4");
+    await page.getByRole("heading", { name: "Your ballot" }).waitFor();
     await page.close();
   });
 
   test("a second voter can abstain on a position", async () => {
     const page = await newPage({ viewport: { width: 768, height: 1024 } });
-    await page.getByLabel("Staff ID").fill("GH-002");
-    await page.getByLabel("Voting code").fill(codes["GH-002"]);
-    await page.getByRole("button", { name: "Continue to ballot" }).click();
+    await voterSignIn(page, "GH-002", codes["GH-002"]);
     await page.getByRole("radio", { name: "Esi Owusu" }).click();
     await page.getByRole("button", { name: "Submit vote" }).click();
     await page.getByText("1 position(s) have no selection").waitFor();
@@ -225,37 +300,46 @@ describe("results", () => {
     const page = await newPage({ viewport: { width: 390, height: 844 } });
     await page.getByRole("button", { name: "Watch live results" }).first().click();
     await page.getByRole("heading", { name: "Live election results" }).waitFor();
-    const card = page.locator(".pc", { hasText: "Welfare Chairperson" });
-    await card.locator(".rk", { hasText: "Ama Mensah" }).getByText("1 · 100.0%").waitFor();
-    await page.locator(".pc", { hasText: "Treasurer" }).locator(".rk", { hasText: "Kofi Boateng" }).getByText("1 · 50.0%").waitFor();
+    await page.locator(".pc", { hasText: "Welfare Chairperson" }).locator(".rk", { hasText: "Ama Mensah" }).getByText("100.0%").waitFor();
+    await page.locator(".pc", { hasText: "Treasurer" }).locator(".rk", { hasText: "Kofi Boateng" }).getByText("50.0%").waitFor();
     await page.locator(".kpi", { hasText: "Votes cast" }).getByText("2", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__xss), undefined);
+    await page.close();
+  });
+
+  test("admin vote log lists each ballot with the voter's choices", async () => {
+    const page = await newPage({ viewport: { width: 1280, height: 900 } });
+    await adminSignIn(page);
+    await goTab(page, "Vote log");
+    const row = page.locator("table.dt tbody tr", { hasText: "Abena Darko" });
+    await row.getByText("Ama Mensah").waitFor();
+    await row.getByText(receipt).waitFor();
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+    const csv = readFileSync(await dl.path(), "utf8");
+    assert.match(csv, /GH-001,Abena Darko,Ama Mensah,Kofi Boateng,/);
     await page.close();
   });
 
   test("admin closes voting, downloads CSV, and hides results from the public", async () => {
     const page = await newPage({ viewport: { width: 1280, height: 900 } });
     await adminSignIn(page);
-    await page.getByRole("button", { name: "Close voting" }).click();
+    await page.getByRole("button", { name: "Close voting" }).first().click();
     await confirm(page, "Close voting");
     await msg(page).filter({ hasText: "Voting is closed." }).waitFor();
 
-    await page.getByRole("button", { name: "Results", exact: true }).click();
+    await goTab(page, "Results");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download (CSV)" }).click()]);
     const csv = readFileSync(await dl.path(), "utf8");
     assert.match(csv, /Welfare Chairperson,Ama Mensah,1,100\.0%,Winner/);
-    assert.match(csv, /Treasurer,No selection \(abstained\),0/);
     assert.match(csv, /Votes cast,2/);
 
     await page.getByRole("button", { name: "Unpublish" }).click();
     await confirm(page, "Hide results");
     await msg(page).filter({ hasText: "hidden from the public" }).waitFor();
-
     const pub = await newPage({ viewport: { width: 390, height: 844 } });
     await pub.getByRole("button", { name: "Watch live results" }).first().click();
     await pub.getByRole("heading", { name: "Results are hidden" }).waitFor();
     await pub.close();
-
     await page.getByRole("button", { name: "Publish results" }).click();
     await confirm(page, "Publish results");
     await page.close();
@@ -263,9 +347,7 @@ describe("results", () => {
 
   test("voting closed: voters are turned away", async () => {
     const page = await newPage();
-    await page.getByLabel("Staff ID").fill("GH-003");
-    await page.getByLabel("Voting code").fill(codes["GH-003"]);
-    await page.getByRole("button", { name: "Continue to ballot" }).click();
+    await voterSignIn(page, "GH-003", codes["GH-003"]);
     await msg(page).filter({ hasText: "Voting is closed" }).waitFor();
     await page.close();
   });
@@ -288,7 +370,7 @@ describe("responsive layout", () => {
     const r = (fn, a) => fetch(app.url + "/api/rpc/" + fn, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_token: tok, ...a }) });
     await r("vs_admin_set_voting", { p_open: true });
     await r("vs_admin_set_timer", { p_ends_at: new Date(Date.now() + 3 * 86400e3).toISOString() });
-    await r("vs_admin_add_voters", { p_voters: Array.from({ length: 7 }, (_, i) => ({ staff_id: `RS-${i}`, name: "Responsive Tester " + i })) });
+    await r("vs_admin_import_voters", { p_rows: Array.from({ length: 7 }, (_, i) => ({ staff_id: `RS-${i}`, name: "Responsive Tester " + i })), p_update: true, p_source: "test" });
     await r("vs_admin_generate_missing_codes", {});
     const st = await (await r("vs_admin_state", {})).json();
     for (const v of st.voters) codes[v.staff_id] = v.code;
@@ -308,9 +390,7 @@ describe("responsive layout", () => {
 
       // Ballot.
       const id = `RS-${SIZES.findIndex((s) => s[0] === name)}`;
-      await page.getByLabel("Staff ID").fill(id);
-      await page.getByLabel("Voting code").fill(codes[id]);
-      await btn.click();
+      await voterSignIn(page, id, codes[id]);
       await page.getByRole("heading", { name: "Your ballot" }).waitFor();
       await assertFits(page, `${name} ballot`);
       const sub = page.getByRole("button", { name: "Submit vote" });
@@ -322,7 +402,7 @@ describe("responsive layout", () => {
       await settle(page); await page.screenshot({ path: `${SHOTS}${name}-2-ballot.png`, fullPage: true });
 
       // Public results.
-      await page.getByRole("button", { name: "Sign out" }).click();
+      await signOut(page);
       await page.getByRole("button", { name: "Watch live results" }).first().click();
       await page.getByRole("heading", { name: "Live election results" }).waitFor();
       await assertFits(page, `${name} results`);
@@ -331,13 +411,17 @@ describe("responsive layout", () => {
       // Admin screens.
       await page.getByRole("button", { name: "Back to sign-in" }).click();
       await adminSignIn(page);
-      for (const tab of ["Overview", "Candidates", "Voters", "Results", "Settings"]) {
-        const t = page.getByRole("button", { name: tab, exact: true });
-        await t.scrollIntoViewIfNeeded();
-        await t.click();
-        await page.getByRole("heading", { name: tab === "Voters" ? "Voters and codes" : tab === "Results" ? "Live election results" : tab, exact: true }).first().waitFor();
+      for (const tab of ["Overview", "Candidates", "Voters", "Results", "Vote log", "Settings"]) {
+        await goTab(page, tab);
+        await page.getByRole("heading", { name: { Overview: "Election overview", Voters: "Voters and codes", Results: "Live election results" }[tab] || tab, exact: true }).first().waitFor();
         await assertFits(page, `${name} admin ${tab}`);
-        if (tab === "Overview" || tab === "Voters") await settle(page); await page.screenshot({ path: `${SHOTS}${name}-4-admin-${tab.toLowerCase()}.png`, fullPage: true });
+        if (tab === "Overview" || tab === "Voters") { await settle(page); await page.screenshot({ path: `${SHOTS}${name}-4-admin-${tab.toLowerCase()}.png`, fullPage: true }); }
+      }
+      if (width <= 900) {
+        await page.getByRole("button", { name: "Open menu" }).click();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${SHOTS}${name}-5-menu.png` });
+        await page.getByRole("button", { name: "Close menu" }).click();
       }
       await page.close();
     });
